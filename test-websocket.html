@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Connection Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #fff;
+        }
+        .log {
+            background: #0a0a0a;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+            max-height: 500px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        .log-entry {
+            margin: 5px 0;
+            padding: 5px;
+            border-left: 3px solid #00ff88;
+        }
+        .error {
+            border-left-color: #ff4444;
+            color: #ff4444;
+        }
+        .success {
+            border-left-color: #00ff88;
+            color: #00ff88;
+        }
+        .info {
+            border-left-color: #4488ff;
+            color: #4488ff;
+        }
+        button {
+            background: #00ff88;
+            color: #0a0a0a;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #00dd77;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        .status.connected {
+            background: #00ff8822;
+            color: #00ff88;
+        }
+        .status.disconnected {
+            background: #ff444422;
+            color: #ff4444;
+        }
+        .status.connecting {
+            background: #4488ff22;
+            color: #4488ff;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔌 Polygon.io WebSocket Connection Test</h1>
+    
+    <div id="status" class="status disconnected">Status: Disconnected</div>
+    
+    <div>
+        <button onclick="testConnection()">Test Connection</button>
+        <button onclick="clearLog()">Clear Log</button>
+    </div>
+    
+    <div class="log" id="log"></div>
+
+    <script>
+        const WS_URL = 'wss://socket.polygon.io/stocks';
+        const API_KEY = 'kaQhIDrA2SmzP1CRKun9uVtr2zepPiwp';
+        let ws = null;
+
+        function log(message, type = 'info') {
+            const logDiv = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            const timestamp = new Date().toLocaleTimeString();
+            entry.textContent = `[${timestamp}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(message);
+        }
+
+        function updateStatus(status, className) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = `Status: ${status}`;
+            statusDiv.className = `status ${className}`;
+        }
+
+        function clearLog() {
+            document.getElementById('log').innerHTML = '';
+        }
+
+        function testConnection() {
+            log('🚀 Starting WebSocket connection test...', 'info');
+            log(`📍 URL: ${WS_URL}`, 'info');
+            log(`🔑 API Key: ${API_KEY.substring(0, 10)}...`, 'info');
+            
+            updateStatus('Connecting...', 'connecting');
+
+            try {
+                ws = new WebSocket(WS_URL);
+
+                ws.onopen = () => {
+                    log('✅ WebSocket connection opened successfully!', 'success');
+                    updateStatus('Connected (Authenticating...)', 'connecting');
+                    
+                    // Send authentication message
+                    const authMessage = {
+                        action: 'auth',
+                        params: API_KEY
+                    };
+                    
+                    log(`📤 Sending auth message: ${JSON.stringify(authMessage)}`, 'info');
+                    ws.send(JSON.stringify(authMessage));
+                };
+
+                ws.onmessage = (event) => {
+                    log(`📨 Received message: ${event.data}`, 'success');
+                    
+                    try {
+                        const data = JSON.parse(event.data);
+                        const messages = Array.isArray(data) ? data : [data];
+                        
+                        messages.forEach(msg => {
+                            if (msg.ev === 'status') {
+                                if (msg.status === 'auth_success') {
+                                    log('✅ AUTHENTICATION SUCCESSFUL!', 'success');
+                                    updateStatus('Connected & Authenticated', 'connected');
+                                    
+                                    // Subscribe to AAPL
+                                    const subMessage = {
+                                        action: 'subscribe',
+                                        params: 'AM.AAPL'
+                                    };
+                                    log(`📤 Subscribing to AAPL: ${JSON.stringify(subMessage)}`, 'info');
+                                    ws.send(JSON.stringify(subMessage));
+                                } else if (msg.status === 'auth_failed') {
+                                    log('❌ AUTHENTICATION FAILED!', 'error');
+                                    updateStatus('Authentication Failed', 'disconnected');
+                                }
+                            } else if (msg.ev === 'AM') {
+                                log(`📊 Market data for ${msg.sym}: Close=$${msg.c}, Volume=${msg.v}`, 'success');
+                            }
+                        });
+                    } catch (e) {
+                        log(`⚠️ Failed to parse message: ${e.message}`, 'error');
+                    }
+                };
+
+                ws.onerror = (error) => {
+                    log(`❌ WebSocket error occurred!`, 'error');
+                    log(`Error type: ${error.type}`, 'error');
+                    log(`Error target: ${error.target}`, 'error');
+                    updateStatus('Error', 'disconnected');
+                };
+
+                ws.onclose = (event) => {
+                    log(`🔌 WebSocket connection closed`, 'info');
+                    log(`Close code: ${event.code}`, 'info');
+                    log(`Close reason: ${event.reason || 'No reason provided'}`, 'info');
+                    log(`Was clean: ${event.wasClean}`, 'info');
+                    updateStatus('Disconnected', 'disconnected');
+                };
+
+            } catch (error) {
+                log(`❌ Failed to create WebSocket: ${error.message}`, 'error');
+                log(`Error stack: ${error.stack}`, 'error');
+                updateStatus('Failed', 'disconnected');
+            }
+        }
+
+        // Auto-test on load
+        log('👋 WebSocket test page loaded', 'info');
+        log('Click "Test Connection" to start', 'info');
+    </script>
+</body>
+</html>
+
